@@ -1,2 +1,6 @@
 /.idea
 Billing/__pycache__/
+Billing/__init__.py
+Billing/core/__init__.py
+Billing/core/__pycache__/
+Billing/app/logs
