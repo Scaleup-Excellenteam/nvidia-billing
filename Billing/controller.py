@@ -5,9 +5,25 @@ from datetime import datetime, timedelta
 from Billing.core import schemas
 from Billing.core.biling import calc_batch, ORDER
 from Billing.logger import logger
+from Billing.core.registration import register_service
 import numpy as np
 
 app = FastAPI()
+
+# --- Startup Event ---
+@app.on_event("startup")
+async def startup_event():
+    """This function will be run automatically when the application starts."""
+    register_service()
+
+# --- Mock In-Memory Databases ---
+# ... (your databases: usage_db, customer_db, limit_db)
+
+# --- Health Endpoint ---
+@app.get("/health")
+def health():
+    """A simple endpoint to confirm the service is running."""
+    return {"status": "OK", "service": "Billing"}
 
 # --- Mock In-Memory Databases (to be replaced with real DB) ---
 usage_db = {}  # Stores ImageUsageRecord
