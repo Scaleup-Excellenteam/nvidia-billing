@@ -7,3 +7,5 @@ Billing/app/logs
 .env
 Billing/.DS_Store
 .DS_Store
+Billing/tests/__pycache__/
+

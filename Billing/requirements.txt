@@ -1,3 +1,24 @@
-fastapi==0.116.1
-uvicorn[standard]==0.30.6
-pydantic==2.11.7
+# Web framework
+fastapi
+
+# ASGI server to run FastAPI
+uvicorn
+
+# Database ORM
+sqlalchemy
+
+# PostgreSQL driver
+psycopg2-binary
+
+# For loading .env files
+python-dotenv
+
+# For numerical calculations in the billing logic
+numpy
+
+# For making HTTP requests (used in registration and tests)
+requests
+httpx
+
+# For running tests
+pytest
