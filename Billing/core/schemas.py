@@ -89,3 +89,14 @@ class UsageBIResponse(BaseModel):
     active_images: int
     total_containers: int
     average_load: float
+
+
+class OrchestratorStats(BaseModel):
+    """
+    Schema for the raw usage data coming from the orchestrator.
+    """
+    customer_id: str
+    image_id: str
+    container_id: str
+    cpu_percent: float
+    mem_usage_mb: float # Assuming memory usage is in Megabytes

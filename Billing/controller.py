@@ -10,11 +10,21 @@ from Billing.core.database import engine, get_db
 from Billing.core.billing import calc_batch, ORDER  # UPDATED IMPORT
 from Billing.logger import logger
 from Billing.registration import register_service
+from Billing import internal # Import the new router
+
 import numpy as np
 
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
+
+# --- Include Routers ---
+app.include_router(
+    internal.router,
+    prefix="/internal", # All routes in this file will start with /internal
+    tags=["Internal API"]
+)
+
 
 
 @app.on_event("startup")
@@ -24,7 +34,7 @@ async def startup_event():
 
 @app.get("/health", tags=["Health"])
 def health():
-    return {"status": "OK", "service": "Billing"}
+    return {"status": "OK"}
 
 
 # Helper function now uses the imported calculation logic

@@ -8,4 +8,7 @@ Billing/app/logs
 Billing/.DS_Store
 .DS_Store
 Billing/tests/__pycache__/
+test.db
+Billing/docker-compose.yml
+Billing/Dockerfile
 
