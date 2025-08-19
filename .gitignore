@@ -4,3 +4,6 @@ Billing/__init__.py
 Billing/core/__init__.py
 Billing/core/__pycache__/
 Billing/app/logs
+.env
+Billing/.DS_Store
+.DS_Store

@@ -1,136 +1,121 @@
 # controller.py
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
-from Billing.core import schemas
-from Billing.core.biling import calc_batch, ORDER
+from typing import List
+
+from Billing.core import schemas, models, crud
+from Billing.core.database import engine, get_db
+from Billing.core.billing import calc_batch, ORDER  # UPDATED IMPORT
 from Billing.logger import logger
-from Billing.core.registration import register_service
+from Billing.registration import register_service
 import numpy as np
+
+models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
-# --- Startup Event ---
+
 @app.on_event("startup")
 async def startup_event():
-    """This function will be run automatically when the application starts."""
     register_service()
 
-# --- Mock In-Memory Databases ---
-# ... (your databases: usage_db, customer_db, limit_db)
 
-# --- Health Endpoint ---
-@app.get("/health")
+@app.get("/health", tags=["Health"])
 def health():
-    """A simple endpoint to confirm the service is running."""
     return {"status": "OK", "service": "Billing"}
 
-# --- Mock In-Memory Databases (to be replaced with real DB) ---
-usage_db = {}  # Stores ImageUsageRecord
-customer_db = {}  # Stores Customer
-limit_db = {}  # Stores payment limits per image
 
-
-# --- Helper Function for Cost Calculation ---
-
-def _calculate_costs_for_image(image_id: str) -> dict:
-    """
-    Calculates the total cost breakdown for a given image_id from the usage_db.
-    Returns a dictionary of costs per metric.
-    """
-    image_records = usage_db.get(image_id, [])
+# Helper function now uses the imported calculation logic
+def _calculate_costs_for_image(image_records: List[schemas.ImageUsageRecord]) -> dict:
     if not image_records:
-        # Return a dictionary with zero values for all known metrics
         return {key: 0 for key in ORDER}
-
-    # Use the business logic to get a matrix of costs
     cost_matrix = calc_batch(image_records)
-
-    # Sum the costs for each metric across all records
     total_costs_per_metric = np.sum(cost_matrix, axis=0)
-
-    # Create the breakdown using the ORDER constant to map values correctly
     return dict(zip(ORDER, total_costs_per_metric))
 
 
-# --- Internal Endpoint (for Orchestrator to post data) ---
+# --- Internal & Customer Management Endpoints ---
 
-@app.post("/internal/usage")
-def record_usage(record: schemas.ImageUsageRecord):
+@app.post("/internal/usage", status_code=201, tags=["Internal"])
+def record_usage(record: schemas.ImageUsageRecord, db: Session = Depends(get_db)):
     logger.info(" : /internal/usage")
-    if record.image_id not in usage_db:
-        usage_db[record.image_id] = []
-    usage_db[record.image_id].append(record)
+    crud.create_usage_record(db=db, record=record)
     return {"status": "usage recorded"}
+
+
+@app.post("/customers", response_model=schemas.Customer, status_code=201, tags=["Customers"])
+def create_customer(customer: schemas.Customer, db: Session = Depends(get_db)):
+    db_customer = crud.get_customer_by_id(db, customer.customer_id)
+    if db_customer:
+        raise HTTPException(status_code=400, detail="Customer with this ID already exists.")
+    return crud.create_customer(db=db, customer=customer)
 
 
 # --- UI Facing Endpoints ---
 
-@app.get("/images/{image_id}/costs", response_model=schemas.ImageCostResponse)
-def get_image_costs(image_id: str):
+@app.get("/images/{image_id}/costs", response_model=schemas.ImageCostResponse, tags=["Images"])
+def get_image_costs(image_id: str, db: Session = Depends(get_db)):
     logger.info(f"billing : /images/{image_id}/costs")
+    db_records = crud.get_usage_for_image(db, image_id)
+    pydantic_records = [schemas.ImageUsageRecord.model_validate(rec, from_attributes=True) for rec in db_records]
+    calculated_costs = _calculate_costs_for_image(pydantic_records)
 
-    calculated_costs = _calculate_costs_for_image(image_id)
-
-    # Create the breakdown in the format required by the UI team
     breakdown = schemas.CostBreakdown(
         cpu=calculated_costs.get("cpu_usage", 0),
         memory=calculated_costs.get("memory_usage", 0),
         storage=calculated_costs.get("storage", 0),
-        requests=0.0  # Mocked, as 'requests' is not in our calculation logic yet
+        requests=0.0
     )
-
-    # Total cost is the sum of all calculated metrics, not just the breakdown for the UI
     total_cost = sum(calculated_costs.values())
 
-    # Get the latest container count for this image
     latest_container_count = 0
-    if usage_db.get(image_id):
-        latest_container_count = len(usage_db[image_id][-1].containers)
+    if pydantic_records:
+        latest_container_count = len(pydantic_records[-1].containers)
 
     return schemas.ImageCostResponse(
         total_cost=round(total_cost, 2),
         cost_breakdown=breakdown,
         containers_count=latest_container_count,
-        total_requests=5000,  # Mock data for new field
+        total_requests=5000,
         last_updated=datetime.now()
     )
 
 
-@app.get("/users/{user_id}/summary", response_model=schemas.UserSummaryResponse)
-def get_user_summary(user_id: str):
+@app.get("/users/{user_id}/summary", response_model=schemas.UserSummaryResponse, tags=["Users"])
+def get_user_summary(user_id: str, db: Session = Depends(get_db)):
     logger.info(f"billing : /users/{user_id}/summary")
+    db_records = crud.get_usage_for_customer(db, user_id)
+    pydantic_records = [schemas.ImageUsageRecord.model_validate(rec, from_attributes=True) for rec in db_records]
 
-    customer_total_cost = 0
-    customer_total_containers = 0
+    images_in_summary = {rec.image_id for rec in pydantic_records}
+    total_containers = sum(len(rec.containers) for rec in pydantic_records)
 
-    # Find all images belonging to this customer
-    customer_images = {rec.image_id for recs in usage_db.values() for rec in recs if rec.customer_id == user_id}
+    calculated_costs = _calculate_costs_for_image(pydantic_records)
+    customer_total_cost = sum(calculated_costs.values())
 
-    for image_id in customer_images:
-        calculated_costs = _calculate_costs_for_image(image_id)
-        customer_total_cost += sum(calculated_costs.values())
-        if usage_db.get(image_id):
-            customer_total_containers += len(usage_db[image_id][-1].containers)
-
-    start_date = datetime.now() - timedelta(days=datetime.now().day - 1)  # Start of the current month
+    start_date = datetime.now().replace(day=1)
 
     return schemas.UserSummaryResponse(
         total_cost=round(customer_total_cost, 2),
-        total_containers=customer_total_containers,
-        images_count=len(customer_images),
-        total_requests=150230,  # Mock data for new field
+        total_containers=total_containers,
+        images_count=len(images_in_summary),
+        total_requests=150230,
         billing_period=f"{start_date.strftime('%B %d')} - {datetime.now().strftime('%B %d, %Y')}",
         last_updated=datetime.now()
     )
 
 
-@app.get("/payment-limits/{image_id}", response_model=schemas.PaymentLimitResponse)
-def get_payment_limit(image_id: str):
+@app.get("/payment-limits/{image_id}", response_model=schemas.PaymentLimitResponse, tags=["Payment Limits"])
+def get_payment_limit(image_id: str, db: Session = Depends(get_db)):
     logger.info(f"billing : /payment-limits/{image_id}")
+    db_limit = crud.get_payment_limit(db, image_id)
+    limit = db_limit.limit_amount if db_limit else 0.0
 
-    limit = limit_db.get(image_id, 0.0)
-    calculated_costs = _calculate_costs_for_image(image_id)
+    db_records = crud.get_usage_for_image(db, image_id)
+    pydantic_records = [schemas.ImageUsageRecord.model_validate(rec, from_attributes=True) for rec in db_records]
+    calculated_costs = _calculate_costs_for_image(pydantic_records)
     current_cost = sum(calculated_costs.values())
 
     return schemas.PaymentLimitResponse(
@@ -142,50 +127,34 @@ def get_payment_limit(image_id: str):
     )
 
 
-@app.put("/payment-limits/{image_id}", response_model=schemas.SuccessResponse)
-def set_payment_limit(image_id: str, body: schemas.SetPaymentLimitRequest):
+@app.put("/payment-limits/{image_id}", response_model=schemas.SuccessResponse, tags=["Payment Limits"])
+def set_payment_limit(image_id: str, body: schemas.SetPaymentLimitRequest, db: Session = Depends(get_db)):
     logger.info(f"billing : PUT /payment-limits/{image_id}")
-    if body.limit < 0:
-        raise HTTPException(status_code=400, detail="Limit cannot be negative.")
-    limit_db[image_id] = body.limit
+    crud.set_payment_limit(db, image_id, body.limit)
     return schemas.SuccessResponse(success=True)
 
 
-# --- BI Endpoints ---
-
-@app.get("/bi/revenue", response_model=schemas.RevenueBIResponse)
-def get_bi_revenue():
+@app.get("/bi/revenue", response_model=schemas.RevenueBIResponse, tags=["Business Intelligence"])
+def get_bi_revenue(db: Session = Depends(get_db)):
     logger.info("billing : /bi/revenue")
+    all_records = crud.get_all_usage(db)
+    pydantic_records = [schemas.ImageUsageRecord.model_validate(rec, from_attributes=True) for rec in all_records]
+    calculated_costs = _calculate_costs_for_image(pydantic_records)
+    total_revenue = sum(calculated_costs.values())
 
-    total_revenue = 0
-    all_image_ids = usage_db.keys()
-    for image_id in all_image_ids:
-        calculated_costs = _calculate_costs_for_image(image_id)
-        total_revenue += sum(calculated_costs.values())
-
-    # Historical data and growth remain mocked as they require more complex logic
     return schemas.RevenueBIResponse(
         total_revenue=round(total_revenue, 2),
         monthly_growth=15.5,
-        historical_data=[
-            schemas.HistoricalRevenuePoint(date="2025-06-01", revenue=205000),
-            schemas.HistoricalRevenuePoint(date="2025-07-01", revenue=225000),
-            schemas.HistoricalRevenuePoint(date="2025-08-01", revenue=250000),
-        ]
+        historical_data=[]
     )
 
 
-@app.get("/bi/usage", response_model=schemas.UsageBIResponse)
-def get_bi_usage():
+@app.get("/bi/usage", response_model=schemas.UsageBIResponse, tags=["Business Intelligence"])
+def get_bi_usage(db: Session = Depends(get_db)):
     logger.info("billing : /bi/usage")
-
-    total_customers = len(customer_db)
-    active_images = len(usage_db)
-    total_containers = sum(len(records[-1].containers) for records in usage_db.values() if records)
-
     return schemas.UsageBIResponse(
-        total_customers=total_customers,
-        active_images=active_images,
-        total_containers=total_containers,
-        average_load=0.65  # This remains mocked
+        total_customers=crud.get_customer_count(db),
+        active_images=crud.get_active_image_count(db),
+        total_containers=crud.get_total_container_count(db),
+        average_load=0.65
     )
