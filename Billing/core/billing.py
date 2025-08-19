@@ -1,5 +1,5 @@
 # Billing/core/billing.py
-
+from typing import List
 import numpy as np
 from . import schemas
 
@@ -39,3 +39,16 @@ def calc_batch(usages: list[schemas.ImageUsageRecord], rates: dict = RATES) -> n
     price = np.array([rates[k] for k in ORDER], dtype=np.float64)
     mat = qty * price
     return mat
+
+
+def calculate_total_costs(image_records: List[schemas.ImageUsageRecord]) -> dict:
+    """
+    Calculates costs based on a list of Pydantic usage records.
+    Returns a dictionary of costs per metric.
+    """
+    if not image_records:
+        return {key: 0 for key in ORDER}
+
+    cost_matrix = calc_batch(image_records)
+    total_costs_per_metric = np.sum(cost_matrix, axis=0)
+    return dict(zip(ORDER, total_costs_per_metric))

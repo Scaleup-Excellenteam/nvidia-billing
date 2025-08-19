@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from datetime import datetime
 
-from Billing.core import schemas, crud
-from Billing.core.database import get_db
-from Billing.logger import logger
+from .core import schemas, crud
+from .core.database import get_db
+from .logger import logger
 
 router = APIRouter()
 

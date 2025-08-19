@@ -4,13 +4,14 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 from typing import List
+from .core.billing import calculate_total_costs
 
-from Billing.core import schemas, models, crud
-from Billing.core.database import engine, get_db
-from Billing.core.billing import calc_batch, ORDER  # UPDATED IMPORT
-from Billing.logger import logger
-from Billing.registration import register_service
-from Billing import internal # Import the new router
+from .core import schemas, models, crud
+from .core.database import engine, get_db
+from .core.billing import calc_batch, ORDER  # UPDATED IMPORT
+from .logger import (logger)
+from .registration import register_service
+from  . import internal # Import the new router
 
 import numpy as np
 
@@ -34,7 +35,7 @@ async def startup_event():
 
 @app.get("/health", tags=["Health"])
 def health():
-    return {"status": "OK"}
+    return {"status": "OK", "service": "Billing"}
 
 
 # Helper function now uses the imported calculation logic
@@ -167,4 +168,36 @@ def get_bi_usage(db: Session = Depends(get_db)):
         active_images=crud.get_active_image_count(db),
         total_containers=crud.get_total_container_count(db),
         average_load=0.65
+    )
+
+
+@app.get("/{user_id}/summary", response_model=schemas.UserSummaryResponse)
+def get_user_summary(user_id: str, db: Session = Depends(get_db)):
+    logger.info(f"billing : /users/{user_id}/summary")
+
+    # 1. Fetch all usage records for this user from the DB
+    db_records = crud.get_usage_for_customer(db, user_id)
+    pydantic_records = [schemas.ImageUsageRecord.model_validate(rec, from_attributes=True) for rec in db_records]
+
+    # 2. Calculate total cost using the helper function
+    calculated_costs = calculate_total_costs(pydantic_records)
+    customer_total_cost = sum(calculated_costs.values())
+
+    # 3. Calculate other summary stats
+    images_in_summary = {rec.image_id for rec in pydantic_records}
+
+    # A simple way to get a container count for the summary
+    total_containers = sum(len(rec.containers) for rec in pydantic_records)
+
+    # 4. Format the billing period string
+    start_date = datetime.now().replace(day=1)  # Start of the current month
+    billing_period_str = f"{start_date.strftime('%B %d')} - {datetime.now().strftime('%B %d, %Y')}"
+
+    return schemas.UserSummaryResponse(
+        total_cost=round(customer_total_cost, 2),
+        total_containers=total_containers,
+        images_count=len(images_in_summary),
+        total_requests=150230,  # This remains mocked for now
+        billing_period=billing_period_str,
+        last_updated=datetime.now()
     )

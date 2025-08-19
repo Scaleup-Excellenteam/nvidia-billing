@@ -9,6 +9,6 @@ Billing/.DS_Store
 .DS_Store
 Billing/tests/__pycache__/
 test.db
-Billing/docker-compose.yml
+docker-compose.yml
 Billing/Dockerfile
 

@@ -1,20 +1,23 @@
+import os
 import requests
-from Billing.logger import logger
+from .logger import logger
 
-# URL of the Service Discovery registry
-# In a real app, get this from an environment variable
-REGISTRY_URL = "http://localhost:7000/registry/parts"
+# Allow overriding registry and service URL from environment
+REGISTRY_URL = os.getenv("REGISTRY_URL", "")
+SERVICE_URL = os.getenv("SERVICE_URL", "http://localhost:8001/health")
 
-# Details of our service
 SERVICE_DATA = {
-    "id": "billing-1",
+    "id": os.getenv("SERVICE_ID", "billing-1"),
     "kind": "billing",
-    "url": "http://localhost:8001/health", # Use the correct port for this service
+    "url": SERVICE_URL,
     "status": "UP"
 }
 
 def register_service():
-    """Sends a request to the Service Discovery to register this service."""
+    """Optionally register with service discovery if REGISTRY_URL is set."""
+    if not REGISTRY_URL:
+        logger.info("Service discovery disabled (REGISTRY_URL not set)")
+        return
     try:
         logger.info(f"Attempting to register with Service Discovery at {REGISTRY_URL}")
         res = requests.post(
@@ -22,7 +25,7 @@ def register_service():
             json=SERVICE_DATA,
             headers={"content-type": "application/json"}
         )
-        res.raise_for_status()  # Raises an exception for bad status codes (4xx or 5xx)
+        res.raise_for_status()
         logger.info("Successfully registered with Service Discovery.")
     except requests.exceptions.RequestException as e:
         logger.error(f"Could not register with Service Discovery: {e}")

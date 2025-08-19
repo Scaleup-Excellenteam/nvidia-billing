@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  # ---------------------------------
+  # PostgreSQL Database Service
+  # ---------------------------------
+  db:
+    image: postgres:15
+    environment:
+      # These credentials are for the database inside the container
+      - POSTGRES_DB=billingdb
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+    ports:
+      - "5433:5432" # Avoid conflict with UI project's Postgres (uses 5432)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d billingdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nvidia-shared
+
+  # ---------------------------------
+  # Your Billing API Service
+  # ---------------------------------
+  billing-api:
+    build:
+      context: .  # The build context is the project root
+      dockerfile: Billing/Dockerfile # The path to your Dockerfile
+    ports:
+      - "8001:8000" # Access your API on localhost:8001
+    environment:
+      # This URL uses the service name 'db' which Docker resolves internally
+      - DATABASE_URL=postgresql://user:password@db:5432/billingdb
+      - SERVICE_URL=http://billing-api:8000/health
+      # Optional: set REGISTRY_URL to enable registration (otherwise it's disabled)
+      # - REGISTRY_URL=http://service-discovery:7000/registry/parts
+    depends_on:
+      db:
+        condition: service_healthy # Waits for the DB to be ready before starting
+    networks:
+      - nvidia-shared
+
+
+
+volumes:
+  # This named volume persists your database data on your machine
+  postgres_data:
+
+networks:
+  nvidia-shared:
+    external: true
+    name: nvidia-shared

@@ -5,9 +5,9 @@ from sqlalchemy.orm import sessionmaker
 from datetime import datetime
 
 # Import your main app and other necessary components
-from Billing.controller import app
-from Billing.core.database import Base, get_db
-from Billing.core import schemas
+from ..controller import app
+from ..core.database import Base, get_db
+from ..core import schemas
 
 # --- Test Database Setup ---
 SQLALCHEMY_DATABASE_URL = "sqlite:///./test.db"

@@ -3,8 +3,8 @@ from datetime import datetime
 import numpy as np
 
 # Import the functions and schemas to be tested
-from Billing.core.billing import calc_batch, RATES
-from Billing.core import schemas
+from ..core.billing import calc_batch, RATES
+from ..core import schemas
 
 
 def test_calc_batch_with_single_record():

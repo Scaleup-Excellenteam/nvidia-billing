@@ -1,9 +1,17 @@
+# Billing/Dockerfile
+
 FROM python:3.11-slim
+
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py .
-ENV DB_PATH=/data/billing.db
-VOLUME ["/data"]
-EXPOSE 8080
-CMD ["uvicorn","main:app","--host","0.0.0.0","--port","8080"]
+
+# Install dependencies (use project-root context paths explicitly)
+COPY Billing/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+# Copy only the Billing package into the image at /app/Billing
+COPY Billing /app/Billing
+
+EXPOSE 8000
+
+# Launch the FastAPI app
+CMD ["uvicorn", "Billing.controller:app", "--host", "0.0.0.0", "--port", "8000"]
